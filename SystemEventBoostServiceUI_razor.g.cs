@@ -746,6 +746,35 @@ public partial class SystemEventBoostServiceUI : ModuleUIBase<SystemEventBoostSe
         __builder.CloseElement();
         __builder.CloseElement();
 
+        // 暂停 / 恢复全部主动事件（运行期开关，不写入配置；面板与挂件同源）
+        if (SafeModule is { } pauseModule)
+        {
+            bool eventsPaused = pauseModule.IsActiveEventsPausedNow;
+            __builder.OpenElement(s++, "div");
+            __builder.AddAttribute(s++, "style",
+                "width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-top:8px;"
+                + (eventsPaused ? "background:#fff2e8;border:1px solid #ffd8bf;" : "background:#f6ffed;border:1px solid #d9f7be;")
+                + "border-radius:12px;");
+            __builder.OpenElement(s++, "div");
+            __builder.OpenElement(s++, "div");
+            __builder.AddAttribute(s++, "style", $"font-weight:600;font-size:13px;color:{(eventsPaused ? "#d4380d" : "#389e0d")};");
+            __builder.AddContent(s++, eventsPaused
+                ? $"⏸ 全部主动事件已暂停{(string.IsNullOrWhiteSpace(pauseModule.ActiveEventsPauseReasonNow) ? "" : $"（{pauseModule.ActiveEventsPauseReasonNow}）")}"
+                : "▶ 全部主动事件运行中");
+            __builder.CloseElement();
+            __builder.OpenElement(s++, "div");
+            __builder.AddAttribute(s++, "style", "font-size:11px;color:#8c8c8c;");
+            __builder.AddContent(s++, "暂停后周期报点、定时任务、第二主轨、定点报时与连环催办全部不触发；AI 也可用 <PauseActiveEvents/> / <ResumeActiveEvents/> 控制");
+            __builder.CloseElement();
+            __builder.CloseElement();
+            RenderSwitch(__builder, ref s, eventsPaused, v =>
+            {
+                pauseModule.ToggleActiveEventsPause();
+                StateHasChanged();
+            });
+            __builder.CloseElement();
+        }
+
         // 倒计时挂件（4.6.0 起由框架 globalUI 全局渲染，不再注入页面；这里控制本角色胶囊的显示与位置）
         __builder.OpenElement(s++, "div");
         __builder.AddAttribute(s++, "style", "width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-top:8px;background:#fff5fa;border:1px solid #ffe3f0;border-radius:12px;");
@@ -793,6 +822,7 @@ public partial class SystemEventBoostServiceUI : ModuleUIBase<SystemEventBoostSe
         RenderStatusItem(__builder, ref s, "专注学习", Configuration.MasterStudyMode && Configuration.StudyModeEnabled, "#059669");
         RenderStatusItem(__builder, ref s, "Track B 第二主轨", Configuration.MasterTrackBMode && Configuration.TrackBEnabled, "#0d9488");
         RenderStatusItem(__builder, ref s, "连环催办", Configuration.MasterBombardMode && (SafeModule?.GetBombardTasksSnapshot().Any(t => t.Status is BombardTaskStatus.Bombarding or BombardTaskStatus.Pending) ?? false), "#dc2626");
+        RenderStatusItem(__builder, ref s, "主动事件已暂停", SafeModule?.IsActiveEventsPausedNow ?? false, "#fa541c");
         RenderStatusItem(__builder, ref s, "游戏陪伴", Configuration.MasterGameMode && Configuration.GameModeEnabled, "#eb2f96");
         RenderStatusItem(__builder, ref s, "勿扰", Configuration.MasterDndMode && Configuration.DndModeEnabled, "#fa8c16");
         RenderStatusItem(__builder, ref s, "撒娇", Configuration.MasterCuteMode && Configuration.CuteModeEnabled, "#eb2f96");

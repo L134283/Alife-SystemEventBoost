@@ -540,16 +540,31 @@ public class CountdownOverlayWidget : ComponentBase, IDisposable
         if (c.TickAgeSeconds > 30)
             RenderRow(b, ref s, "更新循环", $"已停摆 {c.TickAgeSeconds:0} 秒（请到角色页停用后重新激活）");
 
-        // 「催一下」
-        bool pokeDone = _pokeResultName == c.Name && _pokeResult != null;
-        b.OpenElement(s++, "button");
-        b.AddAttribute(s++, "style",
-            "display:block;width:100%;border:1.5px solid " + (pokeDone ? "#34d399" : "#ec4899") + ";" +
-            "background:" + (pokeDone ? "#edfbf5" : "#fdf1f7") + ";color:" + (pokeDone ? "#0e9f6e" : "#ec4899") + ";" +
-            "border-radius:999px;font-size:12px;font-weight:700;padding:6px 0;cursor:pointer;font-family:inherit;");
-        b.AddAttribute(s++, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this, () => OnPoke(c)));
-        b.AddContent(s++, pokeDone ? _pokeResult! : (c.StateCode == "work" ? "催促进度" : (c.StateCode == "sleep" ? "唤醒并活跃一下" : "催一下活跃")));
-        b.CloseElement();
+        if (c.GlobalPushPaused)
+            RenderRow(b, ref s, "主动事件", string.IsNullOrWhiteSpace(c.GlobalPushPauseReason) ? "已全部暂停" : $"已全部暂停：{c.GlobalPushPauseReason}");
+
+        // 「催一下」：主动事件暂停时置灰为提示，避免点击无效
+        if (c.GlobalPushPaused)
+        {
+            b.OpenElement(s++, "div");
+            b.AddAttribute(s++, "style",
+                "display:block;width:100%;box-sizing:border-box;text-align:center;border:1.5px dashed #fdba74;" +
+                "background:#fff7ed;color:#c2410c;border-radius:999px;font-size:12px;font-weight:700;padding:6px 0;");
+            b.AddContent(s++, "主动事件已暂停（面板可恢复）");
+            b.CloseElement();
+        }
+        else
+        {
+            bool pokeDone = _pokeResultName == c.Name && _pokeResult != null;
+            b.OpenElement(s++, "button");
+            b.AddAttribute(s++, "style",
+                "display:block;width:100%;border:1.5px solid " + (pokeDone ? "#34d399" : "#ec4899") + ";" +
+                "background:" + (pokeDone ? "#edfbf5" : "#fdf1f7") + ";color:" + (pokeDone ? "#0e9f6e" : "#ec4899") + ";" +
+                "border-radius:999px;font-size:12px;font-weight:700;padding:6px 0;cursor:pointer;font-family:inherit;");
+            b.AddAttribute(s++, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this, () => OnPoke(c)));
+            b.AddContent(s++, pokeDone ? _pokeResult! : (c.StateCode == "work" ? "催促进度" : (c.StateCode == "sleep" ? "唤醒并活跃一下" : "催一下活跃")));
+            b.CloseElement();
+        }
 
         // 底部
         b.OpenElement(s++, "div");

@@ -81,7 +81,7 @@
     },
     "5.2.0": {
       "date": "2026-12-09",
-      "note": "新增暂停/恢复全部主动事件：一键冻结或恢复周期报点、定时任务、Track B 第二主轨、定点报时与连环催办，暂停原因可自定义；暂停期间主 Tick 与各调度入口全部早退，挂件与状态区显示「主动事件·已暂停」并带原因；宿主 5.2 接口适配（ResetScheduledWake）。注意：需要 Alife.Client ≥ 5.0.0。",
+      "note": "主动事件与兼容性更新：① 新增「一键暂停/恢复全部主动事件」，面板开关或对 AI 说一句即可把周期报点、定时任务、第二主轨、定点报时与连环催办一起冻结，恢复后照原节奏继续，挂件会显示暂停状态。② 暂停原因可自定义，暂停期间挂件的「催一下」不生效，避免忘关后被突然提醒。③ 适配 Alife.Client 5.7.0 的系统事件接口调整，同一份插件在 5.0~5.7 均可正常加载，老客户端升级插件不会失效。注意：需要 Alife.Client ≥ 5.0.0。",
       "file": "https://github.com/L134283/Alife-SystemEventBoost/releases/download/SystemEventBoost-v5.2.0/Alife.Plugin.SystemEventBoost.zip"
     }
   }

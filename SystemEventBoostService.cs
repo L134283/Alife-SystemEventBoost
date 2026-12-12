@@ -165,8 +165,10 @@ public class SystemEventBoostService(
     public bool OfficialSystemEventEnabled =>
         Character?.Modules?.Contains("Alife.Function.SystemEvent.SystemEventService") ?? false;
 
+    // 官方 5.x 把定时任务拆成独立插件（Alife.Function.TimedTask），旧版则内嵌在 SystemEvent 里：
+    // 两种模块标识都算「官方定时任务已启用」，命中即让出同名 <Awake>/<Await>
     public bool OfficialTimedTaskEnabled =>
-        Character?.Modules?.Contains("Alife.Function.SystemEvent.TimedTaskService") ?? false;
+        Character?.Modules?.Any(m => m.Contains("TimedTask", StringComparison.OrdinalIgnoreCase)) ?? false;
 
     public IReadOnlyList<BombardTaskItem> GetBombardTasksSnapshot()
     {
@@ -209,6 +211,9 @@ public class SystemEventBoostService(
 
     public void TriggerActivityNow()
     {
+        // 主动事件已暂停时不响应挂件「催一下」，避免冻结语义被绕过
+        if (isActiveEventsPaused)
+            return;
         if (IsSleeping)
         {
             WakeUp(silent: false);
@@ -536,7 +541,16 @@ public class SystemEventBoostService(
 
     #region 系统事件接口（ISystemEventService）
 
-    public void ResetTimer()
+    // 旧宿主（Alife.Client ≤ 5.6）的接口成员，保留以兼容老版本框架
+    public void ResetTimer() => ResetScheduledWake();
+
+    // Alife.Client 5.7 起接口成员由 ResetTimer 更名为 ResetScheduledWake，语义不变（清零连续次数 + 重排下次报点）
+    public void ResetScheduledWake()
+    {
+        ResetScheduledWakeCore();
+    }
+
+    void ResetScheduledWakeCore()
     {
         if (IsSleeping)
             return;
@@ -554,15 +568,6 @@ public class SystemEventBoostService(
             NextActivity();
         }
         HandleTrackBInteractionReset();
-    }
-
-    // 重置周期报点：清零连续触发次数并重新计时。供外部（主动报点模块 / 官方唤醒流程）调用。
-    public void ResetScheduledWake()
-    {
-        if (IsSleeping)
-            return;
-        continuousTimerCount = 0;
-        NextActivity();
     }
 
     #endregion
@@ -1777,8 +1782,8 @@ public class SystemEventBoostService(
             return;
         isActiveEventsPaused = false;
         activeEventsPauseReason = "";
-        nextActivityTime = DateTime.Now.AddSeconds(5);
-        lastScheduleTime = DateTime.Now;
+        // 暂停期间可能跨越了睡眠/峰谷/模式切换，恢复时按当前配置整体重排，而不是简单顺延
+        ResetScheduling();
         if (silent == false)
             interactor.Poke("(主动事件已恢复，周期报点与定时任务调度已重新启动)");
     }
@@ -1825,6 +1830,7 @@ public class SystemEventBoostService(
         if (isActiveEventsPaused)
         {
             nextActivityTime = DateTime.Now.AddSeconds(10);
+            lastScheduleTime = DateTime.Now;
             return;
         }
         if (DateTime.Now < nextActivityTime && sleepWakePending == false)
