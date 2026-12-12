@@ -83,6 +83,8 @@ public class SystemEventBoostService(
     int studyFocusLevel;
     DateTime? studyPhaseStartTime;
     bool isStudyBreakPhase;
+    bool isActiveEventsPaused;
+    string activeEventsPauseReason = "";
 
     public DateTime? TrackBNextActivityTime { get; set; }
     public string CurrentTrackBTask { get; set; } = "";
@@ -140,6 +142,8 @@ public class SystemEventBoostService(
     public double TickAgeSeconds => (DateTime.Now - lastTickTime).TotalSeconds;
     public bool IsStudyBreakPhaseNow => isStudyBreakPhase;
     public int StudyFocusLevelNow => studyFocusLevel;
+    public bool IsActiveEventsPausedNow => isActiveEventsPaused;
+    public string ActiveEventsPauseReasonNow => activeEventsPauseReason;
 
     public double IntervalProgressPercent
     {
@@ -176,6 +180,8 @@ public class SystemEventBoostService(
             return ("stall", "框架更新循环已停止·请停用后重新激活");
         if (IsWorkModeActive)
             return ("work", $"工作模式·{workPhase}");
+        if (isActiveEventsPaused)
+            return ("active_paused", string.IsNullOrWhiteSpace(activeEventsPauseReason) ? "主动事件·已暂停" : $"主动事件·{activeEventsPauseReason}");
         if (IsSleeping)
             return ("sleep", sleepWaitForUser ? "睡眠中·等待主人消息" : "睡眠中·倒计时中");
         if (IsStudyModeActive)
@@ -321,6 +327,8 @@ public class SystemEventBoostService(
             BombardCurrentRound = bbCurRound,
             BombardMaxRounds = bbMaxRounds,
             BombardNextMs = bbNextMs,
+            GlobalPushPaused = isActiveEventsPaused,
+            GlobalPushPauseReason = activeEventsPauseReason,
         };
     }
 
@@ -398,6 +406,7 @@ public class SystemEventBoostService(
         StringBuilder hard = new();
         hard.AppendLine("你拥有「主动事件增强」能力：可自主创建定时任务、灵活计时报点模式、第二主轨并行任务（Track B 自建/多开）、连环催办轰炸、专注学习与陪伴模式，并进入「工作模式」像专业 Agent 一样执行任务。");
         hard.AppendLine("当主人用自然语言表达需求时，主动调用本服务对应函数响应。触发词速查（仅列已开启模式）：");
+        hard.AppendLine("- 「暂停主动事件/恢复主动事件」→ <PauseActiveEvents/> / <ResumeActiveEvents/>（主动冻结或恢复全部主动事件推送）");
         if (Configuration.MasterStudyMode)
             hard.AppendLine("- 「进入学习模式/开始学习/督导我学习」→ <EnterStudyMode/>（45+10黄金节律与专注阶梯退避）");
         if (Configuration.MasterTrackBMode)
@@ -420,6 +429,7 @@ public class SystemEventBoostService(
         if (Configuration.MasterScheduledTask)
             detail.AppendLine("- 定时任务：循环任务按「每天/每周几 + 时分」触发；临时任务按「N分钟后」触发一次，触发后自动删除");
         detail.AppendLine("- 模式优先级：工作模式 > 睡眠 > 专注学习 > 峰谷 > 游戏陪伴 > 撒娇/勿扰");
+        detail.AppendLine("- 主动事件开关：支持 <PauseActiveEvents/> / <ResumeActiveEvents/> 主动暂停或恢复所有主动事件推送（报点、定时任务、Track B 与连环催办）");
         if (Configuration.MasterStudyMode)
             detail.AppendLine("- 学习模式：45分钟专注+10分钟放风，专注阶梯退避，抓包分心调用 <ResetStudyFocus/> 清零紧逼，放风阶段豁免清零");
         if (Configuration.MasterSleepMode)
@@ -544,6 +554,15 @@ public class SystemEventBoostService(
             NextActivity();
         }
         HandleTrackBInteractionReset();
+    }
+
+    // 重置周期报点：清零连续触发次数并重新计时。供外部（主动报点模块 / 官方唤醒流程）调用。
+    public void ResetScheduledWake()
+    {
+        if (IsSleeping)
+            return;
+        continuousTimerCount = 0;
+        NextActivity();
     }
 
     #endregion
@@ -826,6 +845,8 @@ public class SystemEventBoostService(
 
     void TickAwakeReminder()
     {
+        if (isActiveEventsPaused)
+            return;
         if (awakeReminderTime == null || DateTime.Now < awakeReminderTime)
             return;
         if (IsSleeping)
@@ -838,7 +859,7 @@ public class SystemEventBoostService(
 
     void TickScheduledTasks()
     {
-        if (Configuration.MasterScheduledTask == false)
+        if (Configuration.MasterScheduledTask == false || isActiveEventsPaused)
             return;
 
         bool dirty = false;
@@ -1185,6 +1206,8 @@ public class SystemEventBoostService(
 
     void TickTrackB()
     {
+        if (isActiveEventsPaused)
+            return;
         if (Configuration.MasterTrackBMode == false || Configuration.TrackBEnabled == false)
         {
             if (TrackBNextActivityTime != null)
@@ -1513,7 +1536,7 @@ public class SystemEventBoostService(
 
     void TickBombard()
     {
-        if (Configuration.MasterBombardMode == false || IsSleeping)
+        if (Configuration.MasterBombardMode == false || IsSleeping || isActiveEventsPaused)
             return;
 
         List<BombardTaskItem>? dueList = null;
@@ -1730,6 +1753,60 @@ public class SystemEventBoostService(
         lastScheduleTime = DateTime.Now;
     }
 
+    public void ToggleActiveEventsPause()
+    {
+        if (isActiveEventsPaused)
+            ResumeActiveEventsInternal(silent: true);
+        else
+            PauseActiveEventsInternal("手动暂停", silent: true);
+    }
+
+    void PauseActiveEventsInternal(string reason, bool silent)
+    {
+        if (isActiveEventsPaused)
+            return;
+        isActiveEventsPaused = true;
+        activeEventsPauseReason = string.IsNullOrWhiteSpace(reason) ? "手动暂停" : reason.Trim();
+        if (silent == false)
+            interactor.Poke($"(主动事件已暂停[{activeEventsPauseReason}]，周期报点、定时任务、Track B 与连环催办已全部冻结，随时调用 ResumeActiveEvents 恢复)");
+    }
+
+    void ResumeActiveEventsInternal(bool silent)
+    {
+        if (isActiveEventsPaused == false)
+            return;
+        isActiveEventsPaused = false;
+        activeEventsPauseReason = "";
+        nextActivityTime = DateTime.Now.AddSeconds(5);
+        lastScheduleTime = DateTime.Now;
+        if (silent == false)
+            interactor.Poke("(主动事件已恢复，周期报点与定时任务调度已重新启动)");
+    }
+
+    [XmlFunction(FunctionMode.OneShot)]
+    [Description("主动暂停所有主动事件（周期报点、定时任务、Track B 第二主轨、定点报时与连环催办），直至调用 ResumeActiveEvents 恢复。")]
+    public void PauseActiveEvents([Description("暂停原因（可选）")] string reason = "")
+    {
+        if (isActiveEventsPaused)
+        {
+            interactor.Poke("(主动事件当前已经是暂停状态了)");
+            return;
+        }
+        PauseActiveEventsInternal(string.IsNullOrWhiteSpace(reason) ? "手动暂停" : reason, silent: false);
+    }
+
+    [XmlFunction(FunctionMode.OneShot)]
+    [Description("恢复已暂停的主动事件，重新启动周期报点与定时任务调度。")]
+    public void ResumeActiveEvents()
+    {
+        if (isActiveEventsPaused == false)
+        {
+            interactor.Poke("(主动事件当前未暂停)");
+            return;
+        }
+        ResumeActiveEventsInternal(silent: false);
+    }
+
     void TickActivity()
     {
         if (scheduleFingerprint != BuildScheduleFingerprint())
@@ -1741,6 +1818,11 @@ public class SystemEventBoostService(
             return;
         }
         if (IsSleeping)
+        {
+            nextActivityTime = DateTime.Now.AddSeconds(10);
+            return;
+        }
+        if (isActiveEventsPaused)
         {
             nextActivityTime = DateTime.Now.AddSeconds(10);
             return;

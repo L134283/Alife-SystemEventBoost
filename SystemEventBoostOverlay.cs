@@ -58,6 +58,8 @@ public readonly record struct OverlayCharSnapshot
     public int BombardCurrentRound { get; init; }
     public int BombardMaxRounds { get; init; }
     public long? BombardNextMs { get; init; }
+    public bool GlobalPushPaused { get; init; }
+    public string? GlobalPushPauseReason { get; init; }
 }
 
 /// <summary>
